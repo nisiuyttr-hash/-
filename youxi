@@ -1,0 +1,333 @@
+import React, { useState, useEffect } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { Skull, Triangle, Star, Volume2, VolumeX, RotateCcw } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import GameCanvas from '@/components/game/GameCanvas';
+import WorldSelect from '@/components/game/WorldSelect';
+import LevelSelect from '@/components/game/LevelSelect';
+import { getSoundManager } from '@/components/game/SoundManager';
+
+export default function Game() {
+  const [currentScreen, setCurrentScreen] = useState('menu'); // menu, worldSelect, levelSelect, game
+  const [currentWorld, setCurrentWorld] = useState(1);
+  const [currentLevel, setCurrentLevel] = useState(1);
+  const [unlockedLevels, setUnlockedLevels] = useState([1]);
+  const [completedLevels, setCompletedLevels] = useState([]);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [showResetDialog, setShowResetDialog] = useState(false);
+  const soundManager = getSoundManager();
+
+  // 从本地存储加载进度
+  useEffect(() => {
+    const saved = localStorage.getItem('shadowPath_progress');
+    if (saved) {
+      const data = JSON.parse(saved);
+      setUnlockedLevels(data.unlocked || [1]);
+      setCompletedLevels(data.completed || []);
+    }
+    
+    // 启动菜单音乐
+    soundManager.playMenuMusic();
+  }, [soundManager]);
+
+  // 保存进度
+  const saveProgress = (unlocked, completed) => {
+    localStorage.setItem('shadowPath_progress', JSON.stringify({
+      unlocked,
+      completed
+    }));
+  };
+
+  const handleLevelComplete = (levelId, moves) => {
+    const newCompleted = [...new Set([...completedLevels, levelId])];
+    const newUnlocked = [...new Set([...unlockedLevels, levelId + 1])];
+    
+    setCompletedLevels(newCompleted);
+    setUnlockedLevels(newUnlocked);
+    saveProgress(newUnlocked, newCompleted);
+  };
+
+  const handleSelectWorld = (worldId) => {
+    setCurrentWorld(worldId);
+    setCurrentScreen('levelSelect');
+  };
+
+  const handleSelectLevel = (levelId) => {
+    setCurrentLevel(levelId);
+    setCurrentScreen('game');
+    soundManager.stopMusic();
+  };
+
+  const handleNextLevel = (levelId) => {
+    setCurrentLevel(levelId);
+  };
+
+  const handleResetProgress = () => {
+    soundManager.playClick();
+    localStorage.removeItem('shadowPath_progress');
+    setUnlockedLevels([1]);
+    setCompletedLevels([]);
+    setCurrentLevel(1);
+    setShowResetDialog(false);
+    soundManager.playWin();
+  };
+
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-slate-950 via-purple-950/20 to-slate-950 relative overflow-hidden">
+      {/* 背景装饰 */}
+      <div className="absolute inset-0 overflow-hidden pointer-events-none">
+        <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-purple-500/10 rounded-full blur-3xl" />
+        <div className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-cyan-500/10 rounded-full blur-3xl" />
+        
+        {/* 网格背景 */}
+        <div 
+          className="absolute inset-0 opacity-5"
+          style={{
+            backgroundImage: `
+              linear-gradient(rgba(0,245,212,0.3) 1px, transparent 1px),
+              linear-gradient(90deg, rgba(0,245,212,0.3) 1px, transparent 1px)
+            `,
+            backgroundSize: '50px 50px'
+          }}
+        />
+      </div>
+
+      {/* 音效切换按钮 */}
+      <Button
+        variant="ghost"
+        size="icon"
+        onClick={() => {
+          const newState = !soundEnabled;
+          setSoundEnabled(newState);
+          soundManager.setEnabled(newState);
+          if (newState) {
+            soundManager.playClick();
+            if (currentScreen === 'menu' || currentScreen === 'levelSelect') {
+              soundManager.playMenuMusic();
+            } else if (currentScreen === 'game') {
+              soundManager.playGameMusic(currentLevel);
+            }
+          }
+        }}
+        onMouseEnter={() => soundEnabled && soundManager.playHover()}
+        className="absolute top-4 right-4 z-50 text-slate-400 hover:text-white hover:bg-slate-800/50"
+      >
+        {soundEnabled ? <Volume2 size={20} /> : <VolumeX size={20} />}
+      </Button>
+
+      <AnimatePresence mode="wait">
+        {/* 主菜单 */}
+        {currentScreen === 'menu' && (
+          <motion.div
+            key="menu"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="min-h-screen flex flex-col items-center justify-center p-6 relative z-10"
+          >
+            {/* Logo */}
+            <motion.div
+              initial={{ y: -50, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              transition={{ delay: 0.2, type: 'spring' }}
+              className="text-center mb-12"
+            >
+              <div className="flex items-center justify-center gap-4 mb-4">
+                <motion.div
+                  animate={{ rotate: [0, 10, -10, 0] }}
+                  transition={{ duration: 2, repeat: Infinity }}
+                >
+                  <Skull size={48} className="text-red-500" />
+                </motion.div>
+                <h1 className="text-5xl md:text-6xl font-black bg-gradient-to-r from-cyan-400 via-purple-400 to-pink-400 bg-clip-text text-transparent">
+                  暗影之路
+                </h1>
+                <motion.div
+                  animate={{ scale: [1, 1.2, 1] }}
+                  transition={{ duration: 1.5, repeat: Infinity }}
+                >
+                  <Star size={48} className="text-yellow-400" fill="#facc15" />
+                </motion.div>
+              </div>
+              <p className="text-slate-400 text-lg">策略 · 潜行 · 征服</p>
+            </motion.div>
+
+            {/* 游戏说明卡片 */}
+            <motion.div
+              initial={{ y: 30, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              transition={{ delay: 0.4 }}
+              className="grid grid-cols-3 gap-4 max-w-lg w-full mb-12"
+            >
+              <div className="bg-slate-800/50 backdrop-blur-sm rounded-xl p-4 border border-slate-700/50 text-center">
+                <div className="w-10 h-10 rounded-full bg-cyan-500/20 flex items-center justify-center mx-auto mb-2">
+                  <div className="w-4 h-4 rounded-full bg-cyan-400" />
+                </div>
+                <p className="text-xs text-slate-400">点击移动</p>
+              </div>
+              
+              <div className="bg-slate-800/50 backdrop-blur-sm rounded-xl p-4 border border-slate-700/50 text-center">
+                <div className="w-10 h-10 rounded-full bg-purple-500/20 flex items-center justify-center mx-auto mb-2">
+                  <Triangle size={20} className="text-purple-400" fill="#a855f7" />
+                </div>
+                <p className="text-xs text-slate-400">传送门</p>
+              </div>
+              
+              <div className="bg-slate-800/50 backdrop-blur-sm rounded-xl p-4 border border-slate-700/50 text-center">
+                <div className="w-10 h-10 rounded-full bg-red-500/20 flex items-center justify-center mx-auto mb-2">
+                  <Skull size={20} className="text-red-400" />
+                </div>
+                <p className="text-xs text-slate-400">绕后击杀</p>
+              </div>
+            </motion.div>
+
+            {/* 开始按钮 */}
+            <motion.div
+              initial={{ y: 30, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              transition={{ delay: 0.6 }}
+              className="space-y-4"
+            >
+              <Button
+                size="lg"
+                onClick={() => {
+                  soundManager.playClick();
+                  setCurrentScreen('worldSelect');
+                }}
+                onMouseEnter={() => soundManager.playHover()}
+                className="w-64 h-14 text-lg font-bold bg-gradient-to-r from-cyan-500 to-purple-500 hover:from-cyan-600 hover:to-purple-600 shadow-lg shadow-cyan-500/25 transition-all duration-300 hover:scale-105"
+              >
+                开始游戏
+              </Button>
+              
+              <p className="text-center text-slate-500 text-sm">
+                已完成 {completedLevels.length} / 45 关
+              </p>
+              
+              {(completedLevels.length > 0 || unlockedLevels.length > 1) && (
+                <Button
+                  variant="ghost"
+                  onClick={() => {
+                    soundManager.playHover();
+                    setShowResetDialog(true);
+                  }}
+                  onMouseEnter={() => soundManager.playHover()}
+                  className="text-slate-500 hover:text-red-400 hover:bg-red-500/10 text-sm"
+                >
+                  <RotateCcw size={14} className="mr-1" />
+                  重置游戏进度
+                </Button>
+              )}
+            </motion.div>
+          </motion.div>
+        )}
+
+        {/* 世界选择 */}
+        {currentScreen === 'worldSelect' && (
+          <motion.div
+            key="worldSelect"
+            initial={{ opacity: 0, x: 100 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: -100 }}
+            className="relative z-10"
+          >
+            <WorldSelect
+              unlockedLevels={unlockedLevels}
+              completedLevels={completedLevels}
+              onSelectWorld={handleSelectWorld}
+              onBack={() => {
+                soundManager.playClick();
+                setCurrentScreen('menu');
+              }}
+            />
+          </motion.div>
+        )}
+
+        {/* 关卡选择 */}
+        {currentScreen === 'levelSelect' && (
+          <motion.div
+            key="levelSelect"
+            initial={{ opacity: 0, x: 100 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: -100 }}
+            className="relative z-10"
+          >
+            <LevelSelect
+              worldId={currentWorld}
+              unlockedLevels={unlockedLevels}
+              completedLevels={completedLevels}
+              onSelectLevel={handleSelectLevel}
+              onBack={() => {
+                soundManager.playClick();
+                setCurrentScreen('worldSelect');
+              }}
+            />
+          </motion.div>
+        )}
+
+        {/* 游戏画面 */}
+        {currentScreen === 'game' && (
+          <motion.div
+            key="game"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="min-h-screen flex flex-col relative z-10"
+          >
+            <GameCanvas
+              levelId={currentLevel}
+              onBack={() => {
+                soundManager.playClick();
+                setCurrentScreen('levelSelect');
+                soundManager.playMenuMusic();
+              }}
+              onNextLevel={handleNextLevel}
+              onWin={handleLevelComplete}
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* 重置进度确认对话框 */}
+      <AlertDialog open={showResetDialog} onOpenChange={setShowResetDialog}>
+        <AlertDialogContent className="bg-slate-900 border-slate-700">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="text-white flex items-center gap-2">
+              <RotateCcw size={20} className="text-red-400" />
+              重置游戏进度
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-slate-400">
+              确定要重置所有游戏进度吗？所有已解锁和完成的关卡将被清除，此操作无法撤销。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel 
+              onClick={() => soundManager.playClick()}
+              onMouseEnter={() => soundManager.playHover()}
+              className="border-slate-600 text-slate-300 hover:bg-slate-800"
+            >
+              取消
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleResetProgress}
+              onMouseEnter={() => soundManager.playHover()}
+              className="bg-red-600 hover:bg-red-700"
+            >
+              确认重置
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}
